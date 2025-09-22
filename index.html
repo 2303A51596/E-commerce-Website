@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Mini E-Commerce Website — Observer, Strategy, Command</title>
+  <style>
+    :root{--card:#fff;--muted:#6b7280;--border:#e5e7eb;--accent:#0b5ed7}
+    *{box-sizing:border-box}
+    body{font-family:Arial, Helvetica, sans-serif;background:#fafafa;margin:20px;color:#222}
+    .container{max-width:1200px;margin:0 auto;display:grid;grid-template-columns:1fr 320px;gap:20px}
+    header{grid-column:1/-1;text-align:center;margin-bottom:6px}
+    header h1{margin:10px 0;font-size:22px;color:#234;border-bottom:0;padding-bottom:6px}
+
+    .main{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:18px}
+    .products{margin-bottom:18px}
+    .products h3{margin:0 0 12px 0}
+    .product-row{display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid transparent}
+    .product-row:first-of-type{border-top:0}
+    .product-info{flex:1}
+    .product-name{font-weight:600}
+    .price{color:var(--muted);margin-left:8px}
+    .product-actions{display:flex;flex-direction:column;gap:6px;margin-left:12px}
+    .btn{padding:6px 10px;border-radius:6px;border:1px solid #cfcfcf;background:#f8f8f8;cursor:pointer}
+    .btn:hover{background:#efefef}
+    .small{font-size:13px;padding:6px 8px}
+
+    .notifications{border-top:1px solid var(--border);padding-top:12px}
+    .notice-box{min-height:40px;border:1px solid var(--border);border-radius:4px;padding:10px;background:#fff}
+
+    /* Right sidebar */
+    .sidebar{display:flex;flex-direction:column;gap:12px}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:12px}
+    .card h4{margin:0 0 8px 0}
+    .cart-line{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+    .muted{color:var(--muted);font-size:13px}
+
+    .coupon{display:flex;gap:6px}
+    input[type=text], select{padding:6px;border:1px solid var(--border);border-radius:4px}
+    .checkout{background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:4px;cursor:pointer}
+
+    .explain p{margin:6px 0;color:var(--muted);font-size:13px}
+
+    .right-actions{display:flex;gap:8px;margin-bottom:6px}
+    .total{font-weight:700}
+
+    footer{grid-column:1/-1;margin-top:18px;color:var(--muted);font-size:13px}
+
+    /* responsive */
+    @media(max-width:900px){.container{grid-template-columns:1fr} .sidebar{order:2}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Mini E-Commerce Website — Observer, Strategy, Command</h1>
+    </header>
+
+    <main class="main">
+      <section class="products">
+        <h3>Products</h3>
+        <div id="products-list"></div>
+        <div style="margin-top:10px">
+          <button id="simulate-drop" class="btn small">Simulate price drop on first product</button>
+        </div>
+      </section>
+
+      <section class="notifications">
+        <h4 style="margin-top:0">Notifications</h4>
+        <div id="notifications" class="notice-box"></div>
+      </section>
+    </main>
+
+    <aside class="sidebar">
+      <div class="card">
+        <h4>Shopping Cart</h4>
+        <div id="cart-items"></div>
+        <div class="cart-line"><span class="muted">Total:</span><span id="total" class="total">₹0</span></div>
+        <div class="right-actions">
+          <button id="undo" class="btn small">Undo</button>
+          <button id="redo" class="btn small">Redo</button>
+        </div>
+        <div style="margin-top:8px" class="coupon">
+          <input id="coupon" placeholder="Enter coupon (SAVE10 / HAI)" />
+          <button id="apply" class="btn small">Apply</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h4>Payment</h4>
+        <div style="display:flex;gap:8px;align-items:center">
+          <select id="payment-method">
+            <option>Card</option>
+            <option>UPI</option>
+            <option>Cash on delivery</option>
+          </select>
+          <button id="checkout" class="checkout">Checkout</button>
+        </div>
+      </div>
+
+      <div class="card explain">
+        <h4>Pattern Explainers</h4>
+        <p><strong>Observer</strong> → Subscribe to product price alerts.</p>
+        <p><strong>Strategy</strong> → Choose payment method at checkout.</p>
+        <p><strong>Command</strong> → Add / Remove / Apply coupon actions (undo/redo).</p>
+      </div>
+    </aside>
+
+    <footer></footer>
+  </div>
+
+  <script>
+    // Simple data model
+    const products = [
+      {id:1,name:'Bluetooth Headphones',price:2399, subscribers:[]},
+      {id:2,name:'Smartphone Case',price:399, subscribers:[]},
+      {id:3,name:'Coffee Mug',price:249, subscribers:[]}
+    ];
+
+    // Command stacks for undo/redo
+    const undoStack = [];
+    const redoStack = [];
+
+    const cart = [];
+
+    function renderProducts(){
+      const el = document.getElementById('products-list');
+      el.innerHTML='';
+      products.forEach(p=>{
+        const row = document.createElement('div'); row.className='product-row';
+        const info = document.createElement('div'); info.className='product-info';
+        info.innerHTML = `<span class="product-name">${p.name}</span> <span class="price">— ₹${p.price}</span>`;
+        const actions = document.createElement('div'); actions.className='product-actions';
+        const add = makeBtn('Add', ()=>executeCommand({type:'add',product:p}));
+        const sub = makeBtn('Subscribe', ()=>subscribe(p));
+        const unsub = makeBtn('Unsubscribe', ()=>unsubscribe(p));
+        actions.appendChild(add); actions.appendChild(sub); actions.appendChild(unsub);
+        row.appendChild(info); row.appendChild(actions);
+        el.appendChild(row);
+      });
+    }
+
+    function makeBtn(text, cb){
+      const b = document.createElement('button'); b.className='btn small'; b.textContent=text; b.onclick=cb; return b;
+    }
+
+    function renderCart(){
+      const el = document.getElementById('cart-items'); el.innerHTML='';
+      cart.forEach((item,idx)=>{
+        const line = document.createElement('div'); line.className='cart-line';
+        line.innerHTML = `<span>${item.name} × ${item.qty}</span><span>₹${item.qty*item.price}</span>`;
+        el.appendChild(line);
+      });
+      const total = cart.reduce((s,i)=>s+i.qty*i.price,0);
+      document.getElementById('total').textContent = '₹'+total;
+    }
+
+    function executeCommand(cmd){
+      // perform and push to undo stack
+      redoStack.length=0;
+      if(cmd.type==='add'){
+        const p = cmd.product; const existing = cart.find(c=>c.id===p.id);
+        if(existing) existing.qty++;
+        else cart.push({id:p.id,name:p.name,price:p.price,qty:1});
+        undoStack.push({undo:()=>removeOne(p.id),redo:()=>executeCommand(cmd)});
+      } else if(cmd.type==='remove'){ /* not used in UI currently */ }
+      renderCart();
+    }
+
+    function removeOne(id){
+      const idx = cart.findIndex(c=>c.id===id);
+      if(idx===-1) return;
+      const item = cart[idx];
+      if(item.qty>1) item.qty--;
+      else cart.splice(idx,1);
+      renderCart();
+    }
+
+    function subscribe(product){
+      const user = 'You';
+      if(!product.subscribers.includes(user)) product.subscribers.push(user);
+      notify(`${user} subscribed to ${product.name}`);
+      renderProducts();
+    }
+    function unsubscribe(product){
+      const user = 'You';
+      const idx = product.subscribers.indexOf(user);
+      if(idx>-1) product.subscribers.splice(idx,1);
+      notify(`${user} unsubscribed from ${product.name}`);
+      renderProducts();
+    }
+
+    function notify(text){
+      const box = document.getElementById('notifications');
+      const p = document.createElement('div'); p.textContent = text; p.style.padding='6px 0';
+      box.prepend(p);
+    }
+
+    document.getElementById('simulate-drop').addEventListener('click', ()=>{
+      // drop price of first product by 20%
+      const p = products[0];
+      const old = p.price; p.price = Math.max(1, Math.round(p.price*0.8));
+      notify(`${p.name} price dropped from ₹${old} to ₹${p.price}`);
+      // notify subscribers
+      p.subscribers.forEach(s=>notify(`Alert to ${s}: ${p.name} is now ₹${p.price}`));
+      renderProducts(); renderCart();
+    });
+
+    document.getElementById('undo').addEventListener('click', ()=>{
+      const cmd = undoStack.pop(); if(!cmd) return; cmd.undo(); redoStack.push(cmd);
+    });
+    document.getElementById('redo').addEventListener('click', ()=>{
+      const cmd = redoStack.pop(); if(!cmd) return; cmd.redo(); undoStack.push(cmd);
+    });
+
+    document.getElementById('apply').addEventListener('click', ()=>{
+      const code = document.getElementById('coupon').value.trim().toUpperCase();
+      const totalEl = document.getElementById('total');
+      let total = parseInt(totalEl.textContent.replace(/[^0-9]/g,'')) || 0;
+      if(!total){ notify('Cart is empty — add items first.'); return; }
+      if(code==='SAVE10'){
+        const discount = Math.round(total*0.10); total -= discount; notify(`Coupon applied: SAVE10 — saved ₹${discount}`);
+      } else if(code==='HAI'){
+        total = Math.max(0,total-50); notify('Coupon HAI applied — ₹50 off');
+      } else { notify('Invalid coupon'); return; }
+      // push a command for coupon (undoable)
+      const prev = parseInt(document.getElementById('total').textContent.replace(/[^0-9]/g,'')) || 0;
+      undoStack.push({undo:()=>document.getElementById('total').textContent='₹'+prev,redo:()=>document.getElementById('total').textContent='₹'+total});
+      document.getElementById('total').textContent = '₹'+total;
+      redoStack.length=0;
+    });
+
+    document.getElementById('checkout').addEventListener('click', ()=>{
+      const method = document.getElementById('payment-method').value;
+      notify(`Checked out with ${method}. Thank you!`);
+      cart.length=0; renderCart();
+      undoStack.length=0; redoStack.length=0;
+    });
+
+    // initial render
+    renderProducts(); renderCart();
+  </script>
+</body>
+</html>
